@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+<title>mod-lfg-filter</title>
+<defs>
+<linearGradient id="stone" x1="0" y1="0" x2="0" y2="512" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#a9b4cc"/><stop offset="1" stop-color="#5a6684"/></linearGradient>
+<linearGradient id="key" x1="0" y1="20" x2="0" y2="110" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#ffe08a"/><stop offset="1" stop-color="#d9932b"/></linearGradient>
+<radialGradient id="portal" cx="256" cy="260" r="230" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#5b7dff"/><stop offset=".45" stop-color="#3a36b8"/><stop offset="1" stop-color="#150f3d"/></radialGradient>
+<linearGradient id="gold" x1="0" y1="170" x2="0" y2="430" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#ffe694"/><stop offset="1" stop-color="#e79a24"/></linearGradient>
+</defs>
+<path d="M106 470V236a150 150 0 0 1 300 0V470Z" fill="#0e0a2b"/>
+<path d="M118 460V236a138 138 0 0 1 276 0V460Z" fill="url(#portal)"/>
+<g stroke="#11142a" stroke-width="7" stroke-linejoin="round" paint-order="stroke"><path d="M60.0 233.6A196 196 0 0 1 71.0 171.2L125.8 190.4A138 138 0 0 0 118.0 234.3Z" fill="url(#stone)"/><path d="M72.6 166.8A196 196 0 0 1 104.4 111.8L149.2 148.6A138 138 0 0 0 126.9 187.2Z" fill="url(#stone)"/><path d="M107.4 108.2A196 196 0 0 1 156.0 67.4L185.6 117.3A138 138 0 0 0 151.4 146.0Z" fill="url(#stone)"/><path d="M160.0 65.1A196 196 0 0 1 219.7 43.4L230.4 100.4A138 138 0 0 0 188.4 115.7Z" fill="url(#stone)"/><path d="M221.7 26.8A212 212 0 0 1 290.3 26.8L276.7 109.7A128 128 0 0 0 235.3 109.7Z" fill="url(#key)"/><path d="M292.3 43.4A196 196 0 0 1 352.0 65.1L323.6 115.7A138 138 0 0 0 281.6 100.4Z" fill="url(#stone)"/><path d="M356.0 67.4A196 196 0 0 1 404.6 108.2L360.6 146.0A138 138 0 0 0 326.4 117.3Z" fill="url(#stone)"/><path d="M407.6 111.8A196 196 0 0 1 439.4 166.8L385.1 187.2A138 138 0 0 0 362.8 148.6Z" fill="url(#stone)"/><path d="M441.0 171.2A196 196 0 0 1 452.0 233.6L394.0 234.3A138 138 0 0 0 386.2 190.4Z" fill="url(#stone)"/><rect x="60" y="240" width="58" height="70" rx="5" fill="url(#stone)"/><rect x="394" y="240" width="58" height="70" rx="5" fill="url(#stone)"/><rect x="60" y="314" width="58" height="70" rx="5" fill="url(#stone)"/><rect x="394" y="314" width="58" height="70" rx="5" fill="url(#stone)"/><rect x="60" y="388" width="58" height="70" rx="5" fill="url(#stone)"/><rect x="394" y="388" width="58" height="70" rx="5" fill="url(#stone)"/><rect x="36" y="456" width="440" height="40" rx="9" fill="url(#stone)"/></g>
+<path d="M158 214H354L283 312V392L229 424V312Z" fill="url(#gold)" stroke="#2a1a08" stroke-width="12" stroke-linejoin="round"/>
+<path d="M186 230H326" stroke="#fff7d6" stroke-width="10" stroke-linecap="round" opacity=".75"/>
+<g stroke="#11142a" stroke-width="8">
+<circle cx="414" cy="416" r="62" fill="#27b35a"/></g>
+<path d="M384 418l22 24 40-48" fill="none" stroke="#fff" stroke-width="17" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

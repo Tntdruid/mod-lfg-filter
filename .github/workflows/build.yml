@@ -13,7 +13,7 @@ jobs:
   addon:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: sudo apt-get update && sudo apt-get install -y lua5.1
       # The 3.3.5a client runs Lua 5.1
       - run: lua5.1 tests/addon_test.lua
@@ -21,7 +21,7 @@ jobs:
   sql:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Apply the SQL twice, as it must be safe to run again
         run: |
           sudo systemctl start mysql
@@ -47,11 +47,11 @@ jobs:
             ref: Playerbot
     name: module (${{ matrix.name }})
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           repository: ${{ matrix.repository }}
           ref: ${{ matrix.ref }}
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           path: modules/mod-lfg-filter
       - name: Install dependencies

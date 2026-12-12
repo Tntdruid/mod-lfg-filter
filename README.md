@@ -1,58 +1,102 @@
-# mod-lfg-filter
+<p align="center"><img src="icon.png" width="160" alt="mod-lfg-filter logo"></p>
 
-AzerothCore-modul der lader hver karakter fravælge dungeons i Dungeon Finder, også i **Random Dungeon**-køen. Random-belønningen beholdes.
+# Dungeon Finder Filter (mod-lfg-filter)
 
-## Sådan virker det
+An [AzerothCore](https://www.azerothcore.org) module that lets players choose which dungeons the Dungeon Finder may send them to. It also works for **Random Dungeon**, and the random reward is kept. A small addon for the 3.3.5a client gives every dungeon a checkbox.
 
-Modulet bruger AzerothCores hook `OnInitializeLockedDungeons`. En fravalgt dungeon rapporteres som "låst" for karakteren, så Dungeon Finder springer den over præcis som en dungeon man er for lav level til. Der er ingen ændringer i core.
+By [Tntdruid](https://github.com/Tntdruid). Works with AzerothCore and the mod-playerbots branch. No core changes.
 
-- Fravalgte dungeons vises med en hængelås i Dungeon Finder-vinduet.
-- I en gruppe gælder alle medlemmers filtre: hvis én har fravalgt en dungeon, bliver gruppen ikke sendt dertil.
-- Hvis du fravælger alle dungeons i dit level-område, får du fejlen "You do not meet the requirements".
+## What it does
 
-## Kommandoer (alle spillere)
+- **Filters the random queue:** untick a dungeon, and Random Dungeon never sends you there. Normal and heroic are separate.
+- **One filter for the whole account:** set it up once for all your characters, or give a character its own.
+- **Skips dungeons you have completed today** (optional): they come back at the daily reset.
+- **Shows who blocks what:** in a group, everyone's filters count. The addon shows which members skip a dungeon.
+- **Tells you why a queue is empty:** if the filters leave nothing in a random queue, you are told so and whose filter it is.
+- **English and Danish.**
 
-| Kommando | Funktion |
+## The LfgFilter addon
+
+The addon is in `addon/LfgFilter`. Copy that folder to `World of Warcraft/Interface/AddOns/`. The module also works without it, through the chat commands below.
+
+- Open it with the **Filter** button on the Dungeon Finder window, or with `/lfgf`.
+- Untick **Normal** or **Heroic** to exclude a dungeon. It is saved on the server right away.
+- A green check mark means you have completed the dungeon today. An orange number is how many group members skip it; hover the row to see who.
+- The Dungeon Finder's own tooltip says "You have excluded this dungeon in your filter" instead of "You do not meet the requirements for this dungeon".
+- The button next to **Close** switches between English and Danish.
+
+## Player commands
+
+| Command | Effect |
 |---|---|
-| `.lfgfilter` | Viser dine fravalgte dungeons |
-| `.lfgfilter list [wotlk\|tbc\|classic\|navn]` | Lister dungeons med ID og status (N = normal, H = heroic) |
-| `.lfgfilter add <navn\|id> [heroic\|normal]` | Fravælger en dungeon (begge sværhedsgrader, medmindre du skriver `heroic` eller `normal`) |
-| `.lfgfilter remove <navn\|id> [heroic\|normal]` | Tillader den igen |
-| `.lfgfilter clear` | Tillader alle dungeons igen |
+| `.lfgfilter` | Show your excluded dungeons and settings |
+| `.lfgfilter list [wotlk\|tbc\|classic\|name]` | List dungeons with their ID and status |
+| `.lfgfilter add <name\|id> [heroic\|normal]` | Exclude a dungeon, both difficulties unless you name one |
+| `.lfgfilter remove <name\|id> [heroic\|normal]` | Allow it again |
+| `.lfgfilter clear` | Allow all dungeons again |
+| `.lfgfilter scope <account\|character>` | Use the account's filter or the character's own |
+| `.lfgfilter skipdone <on\|off>` | Skip dungeons completed since the daily reset |
+| `.lfgfilter group` | Show what your group members skip |
 
-Eksempler:
+Part of a name is enough, for example `.lfgfilter add oculus` or `.lfgfilter add culling heroic`.
 
-```
-.lfgfilter add oculus
-.lfgfilter add culling heroic
-.lfgfilter add 209
-.lfgfilter list wotlk
-```
+## Good to know
 
-Navne matcher på en del af navnet. Hvis flere dungeons passer, får du en liste og skal være mere præcis eller bruge ID'et.
-
-Står du allerede i kø, skal du forlade køen og tilmelde dig igen, før en ændring virker.
-
-## Client-addon (LfgFilter)
-
-Mappen `LfgFilter` ved siden af modulet er et addon til 3.3.5a-klienten med et vindue med flueben.
-
-- Installation: kopiér `LfgFilter` til `World of Warcraft\Interface\AddOns\`.
-- Åbn vinduet med knappen **Filter** i Dungeon Finder-vinduet eller med `/lfgf`.
-- Fjern fluebenet ved en dungeon (Normal/Heroic) for at fravælge den. "Vis kun dungeons til mit level" skjuler dungeons uden for dit level.
-
-Addon'et taler med serveren via `.lfgfilter data` og `.lfgfilter set <id> <0|1>`. Svarene starter med `LFGF:` og bliver skjult i chatten.
+- An excluded dungeon is locked for you, so you cannot pick it under Specific Dungeons either.
+- If you change the filter while you are in the queue, leave the queue and join again.
+- Both filters are kept when you switch between account and character. If the account filter is empty, it starts as a copy of the character's.
+- Group members can see each other's filters.
 
 ## Installation
 
-1. Kopiér mappen `mod-lfg-filter` til `azerothcore-wotlk/modules/`.
-2. Kør CMake igen og byg serveren.
-3. Kopiér `conf/mod_lfg_filter.conf.dist` til din config-mappe som `mod_lfg_filter.conf`.
-4. Start worldserver. Tabellen `character_lfg_filter` oprettes automatisk i characters-databasen, hvis `Updates.EnableDatabases` inkluderer characters (standard). Ellers kør `data/sql/db-characters/*.sql` manuelt.
+1. Clone the module into your server's `modules` folder, then re-run CMake and rebuild:
 
-## Config
+   ```bash
+   cd azerothcore-wotlk/modules
+   git clone https://github.com/Tntdruid/mod-lfg-filter.git
+   ```
 
-| Indstilling | Standard | Beskrivelse |
+   To update later, run `git pull` in `modules/mod-lfg-filter` and rebuild.
+2. The tables in the characters database are created automatically at startup from `data/sql/db-characters`. If you have turned automatic updates off, run those files by hand.
+3. Copy `conf/mod_lfg_filter.conf.dist` to `mod_lfg_filter.conf` in your config's `modules` folder.
+4. Give your players the addon from `addon/LfgFilter`, or the zip file from the [latest release](https://github.com/Tntdruid/mod-lfg-filter/releases/latest).
+
+## Configuration
+
+| Option | Default | Description |
 |---|---|---|
-| `LfgFilter.Enable` | `1` | Slår modulet til/fra |
-| `LfgFilter.LockStatus` | `1031` | Låse-årsagen klienten får vist i tooltip. Brug ikke `6` (det ignoreres i random-køer, når `LFG.AllowCompleted` er slået til). |
+| `LfgFilter.Enable` | `1` | Enable the module |
+| `LfgFilter.AccountWideDefault` | `1` | Characters use the account's filter until the player chooses. `0` = the character's own |
+| `LfgFilter.Language` | `"en"` | Language of the server's messages: `"en"` or `"da"` |
+
+## How it works
+
+The module uses the core's `OnInitializeLockedDungeons` hook to report an excluded dungeon as locked for that player. The Dungeon Finder then leaves it out of the random pool, just like a dungeon the player is too low level for.
+
+## More from Tntdruid
+
+AzerothCore modules:
+
+- [mod-dungeon-quest-npc](https://github.com/Tntdruid/mod-dungeon-quest-npc): a quest giver at every dungeon entrance, and a turn-in NPC at the last boss that teleports you back out
+- [mod-pocket-storage](https://github.com/Tntdruid/mod-pocket-storage): auto-deposit to a limitless, account-wide vault, with auto-withdrawal for crafting
+- [mod-pocket-vendor](https://github.com/Tntdruid/mod-pocket-vendor): sells junk on loot, with an addon for personal sell and keep lists
+- [mod-questparty](https://github.com/Tntdruid/mod-questparty): party members can loot their own quest items from the same game object
+- [mod_smartmobspawning](https://github.com/Tntdruid/mod_smartmobspawning): faster respawns for quest mobs while nearby players still need their loot
+- [mod_zone_scaling_playerbots](https://github.com/Tntdruid/mod_zone_scaling_playerbots): mobs scale to the player they fight, within the level range of the zone (beta)
+- [mod-arac-playerbots](https://github.com/Tntdruid/mod-arac-playerbots): all races, all classes, with mod-playerbots support
+- [mod-azerothquest-pack](https://github.com/Tntdruid/mod-azerothquest-pack): 100 scaling quests where the levelling route runs thin
+- [mod-coordinates](https://github.com/Tntdruid/mod-coordinates): player and boss coordinates inside dungeons and raids, for addons
+- [mod-drawestuff](https://github.com/Tntdruid/mod-drawestuff): shows AzerothQuest's guide target as a beam of light
+
+Addons and tools:
+
+- [AzerothQuest](https://github.com/Tntdruid/AzerothQuest): quest guide addon for 3.3.5a and AzerothCore
+- [AddOn Update Tool](https://github.com/Tntdruid/AddOn-Update-Tool-335a): keeps your 3.3.5a addons up to date, including this one
+
+## Changelog
+
+See [CHANGELOG.md](CHANGELOG.md).
+
+## License
+
+GNU AGPL v3, see [LICENSE](LICENSE).
