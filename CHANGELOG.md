@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.2.1
+
+- Addon: Random Classic is now also in the Dungeon Finder's own Type menu from level 59. Choosing it joins the queue right away. The server module is unchanged.
+
 ## v1.2.0
 
 - Added Random Classic after level 58, where the game stops offering it: a button in the addon and `.lfgfilter classic <tank|healer|dps>`.

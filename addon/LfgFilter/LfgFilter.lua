@@ -533,7 +533,7 @@ language:SetPoint("RIGHT", done, "LEFT", -6, 0)
 local RANDOM_CLASSIC = 258
 local RANDOM_CLASSIC_MAX_LEVEL = 58
 
-local classic = Button("classic", 120, function()
+local function JoinRandomClassic()
     local _, tank, healer, dps = GetLFGRoles()
     local roles = (tank and " tank" or "") .. (healer and " healer" or "") .. (dps and " dps" or "")
     if roles == "" then
@@ -541,7 +541,9 @@ local classic = Button("classic", 120, function()
         return
     end
     SendCommand("classic" .. roles)
-end)
+end
+
+local classic = Button("classic", 120, JoinRandomClassic)
 classic:SetPoint("TOPLEFT", 18, -123)
 classic:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -552,12 +554,20 @@ end)
 classic:SetScript("OnLeave", function() GameTooltip:Hide() end)
 classic:Hide()
 
-UpdateClassicButton = function()
-    local offered = false
+local function IsClassicHidden()
+    return UnitLevel("player") > RANDOM_CLASSIC_MAX_LEVEL
+end
+
+local function CanJoinClassic()
+    if not IsClassicHidden() then return false end
     for _, p in ipairs(pools) do
-        if p.id == RANDOM_CLASSIC then offered = true end
+        if p.id == RANDOM_CLASSIC then return true end
     end
-    if offered and UnitLevel("player") > RANDOM_CLASSIC_MAX_LEVEL then classic:Show() else classic:Hide() end
+    return false
+end
+
+UpdateClassicButton = function()
+    if CanJoinClassic() then classic:Show() else classic:Hide() end
 end
 
 local function ApplyLanguage()
@@ -632,6 +642,31 @@ if LFDParentFrame then
         Toggle()
     end)
     LFDParentFrame:HookScript("OnHide", function() frame:Hide() end)
+
+    -- The Type menu below needs to know whether the server offers Random Classic
+    local askedAtLevel
+    LFDParentFrame:HookScript("OnShow", function()
+        if IsClassicHidden() and askedAtLevel ~= UnitLevel("player") then
+            askedAtLevel = UnitLevel("player")
+            RequestData()
+        end
+    end)
+end
+
+-- Joins right away instead of being selected: the client's own Find Group button
+-- is not made for a random dungeon outside its level range.
+if LFDQueueFrameTypeDropDown_Initialize then
+    hooksecurefunc("LFDQueueFrameTypeDropDown_Initialize", function()
+        if not CanJoinClassic() then return end
+        local info = UIDropDownMenu_CreateInfo()
+        info.text = L("classicMenu")
+        info.value = "LfgFilterClassic"
+        info.func = JoinRandomClassic
+        info.tooltipOnButton = 1
+        info.tooltipTitle = L("classic")
+        info.tooltipText = L("classicHelp")
+        UIDropDownMenu_AddButton(info)
+    end)
 end
 
 local events = CreateFrame("Frame")

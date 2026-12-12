@@ -59,6 +59,14 @@ FauxScrollFrame_OnVerticalScroll = function() end
 DEFAULT_CHAT_FRAME = { AddMessage = function() end }
 LFG_INSTANCE_INVALID_CODES = { "EXPANSION_TOO_LOW" }
 LFDParentFrame = NewWidget("Frame", "LFDParentFrame")
+local menu
+LFDQueueFrameTypeDropDown_Initialize = function() menu = {} end
+hooksecurefunc = function(name, hook)
+    local original = _G[name]
+    _G[name] = function(...) original(...) hook(...) end
+end
+UIDropDownMenu_CreateInfo = function() return {} end
+UIDropDownMenu_AddButton = function(info) tinsert(menu, info) end
 GameTooltip = { lines = {}, SetOwner = function(self) self.lines = {} end, Show = function() end, Hide = function() end,
     AddLine = function(self, text) tinsert(self.lines, text) end }
 
@@ -230,6 +238,33 @@ function tests.random_classic_after_58()
     Equal(Classic().shown, false, "not offered by the server")
 end
 
+function tests.random_classic_in_the_type_menu()
+    LFDQueueFrameTypeDropDown_Initialize()
+    Equal(#menu, 0, "entries when the server does not offer it")
+
+    -- Opening the Dungeon Finder asks the server, once per level and only after 58
+    local before = #sent
+    level = 58
+    LFDParentFrame.scripts.OnShow()
+    Equal(#sent, before, "requests at 58")
+    level = 60
+    LFDParentFrame.scripts.OnShow()
+    LFDParentFrame.scripts.OnShow()
+    Equal(#sent, before + 1, "requests at 60")
+
+    Receive("LFGF:BEGIN", DUNGEONS[1], "LFGF:R:258:9:0:Random Classic Dungeon", "LFGF:END")
+    LFDQueueFrameTypeDropDown_Initialize()
+    Equal(#menu, 1, "entries at 60")
+    dps = 1
+    menu[1].func()
+    Equal(sent[#sent], ".lfgfilter classic dps", "command")
+
+    level = 58
+    LFDQueueFrameTypeDropDown_Initialize()
+    Equal(#menu, 0, "entries at 58, where the client has its own")
+    level = 80
+end
+
 function tests.language_button()
     for _, w in ipairs(widgets) do
         if w.text == "English" then w.scripts.OnClick(w) break end
@@ -268,7 +303,7 @@ assert(filters[1](nil, "CHAT_MSG_SYSTEM", "hello") == nil, "other messages stay 
 -- They build on each other, so the order matters
 local order = { "every_text_exists_in_both_languages", "opening_asks_the_server", "server_before_1_1_0", "full_data",
     "level_filter", "unticking_updates_list_locks_and_warning", "options_send_commands", "dungeon_finder_tooltip", "progression_lock",
-    "random_classic_after_58",
+    "random_classic_after_58", "random_classic_in_the_type_menu",
     "language_button", "rows_stay_inside_the_list", "group_change_reloads_once" }
 for _, name in ipairs(order) do
     tests[name]()

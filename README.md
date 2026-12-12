@@ -25,7 +25,7 @@ The addon is in `addon/LfgFilter`. Copy that folder to `World of Warcraft/Interf
 - Untick **Normal** or **Heroic** to exclude a dungeon. It is saved on the server right away.
 - A green check mark means you have completed the dungeon today. An orange number is how many group members skip it; hover the row to see who.
 - A padlock means you need more progression (mod-individual-progression).
-- From level 59, **Random Classic** in the window joins that queue with the roles chosen in the Dungeon Finder.
+- From level 59, **Random Classic** in the Dungeon Finder's Type menu, or in the filter window, joins that queue right away with the roles you have chosen.
 - The Dungeon Finder's own tooltip says "You have excluded this dungeon in your filter" instead of "You do not meet the requirements for this dungeon".
 - The button next to **Close** switches between English and Danish.
 

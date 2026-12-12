@@ -2,7 +2,7 @@
 ## Title: LfgFilter
 ## Notes: Choose which dungeons the Dungeon Finder may send you to. Needs mod-lfg-filter on the server.
 ## Author: Tntdruid
-## Version: 1.2.0
+## Version: 1.2.1
 ## X-Website: https://github.com/Tntdruid/mod-lfg-filter
 ## SavedVariables: LfgFilterGlobalDB
 ## SavedVariablesPerCharacter: LfgFilterDB
