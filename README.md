@@ -13,6 +13,8 @@ By [Tntdruid](https://github.com/Tntdruid). Works with AzerothCore and the mod-p
 - **Skips dungeons you have completed today** (optional): they come back at the daily reset.
 - **Shows who blocks what:** in a group, everyone's filters count. The addon shows which members skip a dungeon.
 - **Tells you why a queue is empty:** if the filters leave nothing in a random queue, you are told so and whose filter it is.
+- **Random Classic after level 58:** the game stops offering it there, although the dungeons are open to level 65. A button in the addon, or a command, still puts you in that queue.
+- **Works with mod-individual-progression:** see [below](#mod-individual-progression).
 - **English and Danish.**
 
 ## The LfgFilter addon
@@ -22,6 +24,8 @@ The addon is in `addon/LfgFilter`. Copy that folder to `World of Warcraft/Interf
 - Open it with the **Filter** button on the Dungeon Finder window, or with `/lfgf`.
 - Untick **Normal** or **Heroic** to exclude a dungeon. It is saved on the server right away.
 - A green check mark means you have completed the dungeon today. An orange number is how many group members skip it; hover the row to see who.
+- A padlock means you need more progression (mod-individual-progression).
+- From level 59, **Random Classic** in the window joins that queue with the roles chosen in the Dungeon Finder.
 - The Dungeon Finder's own tooltip says "You have excluded this dungeon in your filter" instead of "You do not meet the requirements for this dungeon".
 - The button next to **Close** switches between English and Danish.
 
@@ -36,6 +40,7 @@ The addon is in `addon/LfgFilter`. Copy that folder to `World of Warcraft/Interf
 | `.lfgfilter clear` | Allow all dungeons again |
 | `.lfgfilter scope <account\|character>` | Use the account's filter or the character's own |
 | `.lfgfilter skipdone <on\|off>` | Skip dungeons completed since the daily reset |
+| `.lfgfilter classic <tank\|healer\|dps>` | Queue for Random Classic, also after level 58. Several roles are fine |
 | `.lfgfilter group` | Show what your group members skip |
 
 Part of a name is enough, for example `.lfgfilter add oculus` or `.lfgfilter add culling heroic`.
@@ -68,6 +73,17 @@ Part of a name is enough, for example `.lfgfilter add oculus` or `.lfgfilter add
 | `LfgFilter.Enable` | `1` | Enable the module |
 | `LfgFilter.AccountWideDefault` | `1` | Characters use the account's filter until the player chooses. `0` = the character's own |
 | `LfgFilter.Language` | `"en"` | Language of the server's messages: `"en"` or `"da"` |
+
+| `LfgFilter.Progression.Enable` | `1` | Lock dungeons by progression when mod-individual-progression is installed |
+| `LfgFilter.Progression.BurningCrusade` | `8` | Progression needed for the Burning Crusade dungeons. `0` = no limit |
+| `LfgFilter.Progression.WrathOfTheLichKing` | `13` | The same for the Wrath dungeons |
+| `LfgFilter.Progression.Dungeons` | `"585:12, 650:15, 632:16"` | Dungeons that need more than that, as `<map id>:<progression>` |
+
+## mod-individual-progression
+
+[mod-individual-progression](https://github.com/Grimfeather/mod-individual-progression) keeps players out of Outland and Northrend until they have the progression, but the Dungeon Finder does not know that: it sends a level 58 player into Hellfire Ramparts, or picks a dungeon whose teleport is then refused. When that module is installed, this one locks those dungeons in the Dungeon Finder until the character is ready. Game masters, excluded accounts and random bots are not affected. Nothing changes on servers without it.
+
+Keep `IndividualProgression.DisableRDF = 0`, or there is no random queue to filter.
 
 ## How it works
 

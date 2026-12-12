@@ -12,9 +12,11 @@ local LIST_TOP = 146
 local LIST_BOTTOM = 80
 local ANSWER_TIMEOUT = 5
 
--- Lock reasons the module sends, see LOCK_EXCLUDED and LOCK_DONE_TODAY
+-- Lock reasons the module sends, see LOCK_EXCLUDED in mod_lfg_filter.cpp
 local LOCK_EXCLUDED = 1100
 local LOCK_DONE_TODAY = 1101
+local LOCK_PROGRESSION = 1200 -- + the progression, for mod-individual-progression
+local MAX_PROGRESSION = 18
 
 local EXPANSIONS = {
     [0] = { name = "Classic", color = "ffd000" },
@@ -25,6 +27,7 @@ local EXPANSIONS = {
 local dungeons = {}      -- list of { exp, min, max, nId, nOff, hId, hOff, name }
 local byId = {}          -- dungeon id -> entry (both normal and heroic ids)
 local doneToday = {}     -- dungeon id -> true
+local progression = {}   -- dungeon id -> progression the character still needs
 local party = {}         -- list of { name, ids = { [dungeon id] = true } }
 local pools = {}         -- list of random queues { id, open, filtered, name }
 local options            -- { accountWide, skipDone }; nil on servers before 1.1.0
@@ -106,6 +109,7 @@ end
 local function FinishData()
     if not incoming then return end
     dungeons, doneToday, party = incoming.dungeons, incoming.done, incoming.party
+    progression = incoming.progression
     pools, options, queued = incoming.pools, incoming.options, incoming.queued
     incoming = nil
     wipe(byId)
@@ -131,7 +135,7 @@ end
 
 local handlers = {
     BEGIN = function()
-        incoming = { dungeons = {}, done = {}, party = {}, pools = {}, queued = false }
+        incoming = { dungeons = {}, done = {}, progression = {}, party = {}, pools = {}, queued = false }
     end,
     END = FinishData,
     D = ReadDungeon,
@@ -145,6 +149,11 @@ local handlers = {
     end,
     T = function(rest)
         if incoming then ReadIds(rest, incoming.done) end
+    end,
+    L = function(rest)
+        local required, ids = rest:match("^(%d+):(.*)$")
+        if not (required and incoming) then return end
+        for id in ids:gmatch("%d+") do incoming.progression[tonumber(id)] = tonumber(required) end
     end,
     -- R and Q also come after SET, outside BEGIN/END
     R = function(rest)
@@ -309,14 +318,22 @@ local function IsDone(d)
     return doneToday[d.nId] or doneToday[d.hId] or false
 end
 
+local function NeedsProgression(d)
+    return progression[d.nId] or progression[d.hId]
+end
+
 local function ShowRowTooltip(row)
     local d = row.dungeon
     if not d then return end
     local names = SkippedBy(d)
-    if #names == 0 and not IsDone(d) then return end
+    local required = NeedsProgression(d)
+    if #names == 0 and not IsDone(d) and not required then return end
 
     GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
     GameTooltip:AddLine(d.name)
+    if required then
+        GameTooltip:AddLine(format(L("needsProgression"), required), 1, 0.25, 0.25)
+    end
     if IsDone(d) then
         GameTooltip:AddLine(L(options and options.skipDone and "doneSkipped" or "doneToday"), 0.25, 1, 0.25)
     end
@@ -348,8 +365,8 @@ for i = 1, NUM_ROWS do
     row.level = row:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     row.level:SetPoint("LEFT", row.name, "RIGHT", 2, 0)
 
+    -- Padlock when the progression is missing, else a check mark when done today
     row.done = row:CreateTexture(nil, "OVERLAY")
-    row.done:SetTexture("Interface\\RaidFrame\\ReadyCheck-Ready")
     row.done:SetWidth(14)
     row.done:SetHeight(14)
     row.done:SetPoint("LEFT", row.name, "RIGHT", 36, 0)
@@ -413,13 +430,23 @@ local function ShowRow(row, data)
         SetupCheck(row.n, nil)
         SetupCheck(row.h, nil)
     else
-        local off = (data.nId > 0 and data.nOff) or (data.hId > 0 and data.hOff)
+        local off = NeedsProgression(data) or (data.nId > 0 and data.nOff) or (data.hId > 0 and data.hOff)
         local skippedBy = #SkippedBy(data)
         row.dungeon = data
         row.name:SetText((off and "|cff999999" or "") .. "  " .. data.name .. (off and "|r" or ""))
         row.level:SetText(data.min .. "-" .. data.max)
         row.party:SetText(skippedBy > 0 and ("|cffff8040(" .. skippedBy .. ")|r") or "")
-        if IsDone(data) then row.done:Show() else row.done:Hide() end
+        if NeedsProgression(data) then
+            row.done:SetTexture("Interface\\LFGFrame\\UI-LFG-ICON-LOCK")
+            row.done:SetTexCoord(0, 0.71875, 0, 0.875)
+            row.done:Show()
+        elseif IsDone(data) then
+            row.done:SetTexture("Interface\\RaidFrame\\ReadyCheck-Ready")
+            row.done:SetTexCoord(0, 1, 0, 1)
+            row.done:Show()
+        else
+            row.done:Hide()
+        end
         SetupCheck(row.n, data.nId, data.nOff)
         SetupCheck(row.h, data.hId, data.hOff)
     end
@@ -450,6 +477,8 @@ local function StatusText()
     return count == 0 and L("noneExcluded") or format(L("excluded"), count)
 end
 
+local UpdateClassicButton
+
 UpdateList = function()
     if not frame:IsShown() then return end
 
@@ -470,6 +499,7 @@ UpdateList = function()
         accountWide:Hide()
         skipDone:Hide()
     end
+    UpdateClassicButton()
     notice:SetText(NoticeText())
     status:SetText(StatusText())
 end
@@ -498,6 +528,38 @@ done:SetPoint("BOTTOMRIGHT", -18, 18)
 local language = Button(nil, 80)
 language:SetPoint("RIGHT", done, "LEFT", -6, 0)
 
+-- The client hides Random Classic after level 58. From then on the module lists
+-- it among the queues for as long as classic dungeons are open to the player.
+local RANDOM_CLASSIC = 258
+local RANDOM_CLASSIC_MAX_LEVEL = 58
+
+local classic = Button("classic", 120, function()
+    local _, tank, healer, dps = GetLFGRoles()
+    local roles = (tank and " tank" or "") .. (healer and " healer" or "") .. (dps and " dps" or "")
+    if roles == "" then
+        DEFAULT_CHAT_FRAME:AddMessage("|cffffd000LfgFilter:|r " .. L("classicNoRole"))
+        return
+    end
+    SendCommand("classic" .. roles)
+end)
+classic:SetPoint("TOPLEFT", 18, -123)
+classic:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:AddLine(L("classic"))
+    GameTooltip:AddLine(L("classicHelp"), 1, 1, 1, 1)
+    GameTooltip:Show()
+end)
+classic:SetScript("OnLeave", function() GameTooltip:Hide() end)
+classic:Hide()
+
+UpdateClassicButton = function()
+    local offered = false
+    for _, p in ipairs(pools) do
+        if p.id == RANDOM_CLASSIC then offered = true end
+    end
+    if offered and UnitLevel("player") > RANDOM_CLASSIC_MAX_LEVEL then classic:Show() else classic:Hide() end
+end
+
 local function ApplyLanguage()
     for _, entry in ipairs(localized) do
         entry[1]:SetText(L(entry[2]))
@@ -509,6 +571,15 @@ local function ApplyLanguage()
     if LFG_INSTANCE_INVALID_CODES then
         LFG_INSTANCE_INVALID_CODES[LOCK_EXCLUDED] = "LFGFILTER_EXCLUDED"
         LFG_INSTANCE_INVALID_CODES[LOCK_DONE_TODAY] = "LFGFILTER_DONE"
+    end
+    for required = 1, MAX_PROGRESSION do
+        local name = "LFGFILTER_PROGRESSION" .. required
+        if LFG_INSTANCE_INVALID_CODES then
+            LFG_INSTANCE_INVALID_CODES[LOCK_PROGRESSION + required] = name
+        end
+        -- The client formats these with the player's name
+        _G["INSTANCE_UNAVAILABLE_SELF_" .. name] = format(L("selfProgression"), required)
+        _G["INSTANCE_UNAVAILABLE_OTHER_" .. name] = format(L("otherProgression"), "%s", required)
     end
     INSTANCE_UNAVAILABLE_SELF_LFGFILTER_EXCLUDED = L("selfExcluded")
     INSTANCE_UNAVAILABLE_OTHER_LFGFILTER_EXCLUDED = L("otherExcluded")

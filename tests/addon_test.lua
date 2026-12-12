@@ -17,12 +17,14 @@ function methods:SetText(text) self.text = text end
 function methods:SetChecked(value) self.checked = value and 1 or nil end
 function methods:GetChecked() return self.checked end
 function methods:SetHeight(value) self.height = value end
+function methods:SetTexture(path) self.texture = path end
+function methods:SetTexCoord() end
 function methods:SetWidth(value) self.width = value end
 function methods:SetPoint(...) tinsert(self.points, { ... }) end
 function methods:CreateFontString() return NewWidget("FontString") end
 function methods:CreateTexture() return NewWidget("Texture") end
 for _, name in ipairs({ "SetFrameStrata", "SetClampedToScreen", "SetMovable", "EnableMouse", "RegisterForDrag",
-    "SetBackdrop", "SetJustifyH", "ClearAllPoints", "RegisterEvent", "SetTexture", "StartMoving", "StopMovingOrSizing" }) do
+    "SetBackdrop", "SetJustifyH", "ClearAllPoints", "RegisterEvent", "StartMoving", "StopMovingOrSizing" }) do
     methods[name] = function() end
 end
 
@@ -45,6 +47,8 @@ ChatFrame_AddMessageEventFilter = function(_, fn) tinsert(filters, fn) end
 SendChatMessage = function(msg) tinsert(sent, msg) end
 local level, scrollOffset, lockRefreshes = 80, 0, 0
 UnitLevel = function() return level end
+local tank, dps = nil, 1
+GetLFGRoles = function() return nil, tank, nil, dps end
 GetNumPartyMembers = function() return 0 end
 RequestLFDPlayerLockInfo = function() lockRefreshes = lockRefreshes + 1 end
 RequestLFDPartyLockInfo = function() end
@@ -180,6 +184,52 @@ function tests.dungeon_finder_tooltip()
         "Jaina has completed this dungeon today.", "other")
 end
 
+function tests.progression_lock()
+    Receive("LFGF:BEGIN", DUNGEONS[2], "LFGF:D:2:75:80:249:0:250:0:Trial of the Champion", "LFGF:O:1:0",
+        "LFGF:T:249", "LFGF:L:15:249,250", "LFGF:Q:0", "LFGF:END")
+    local trial = Row("Trial of the Champion")
+    assert(trial.done.shown and trial.done.texture:find("LOCK", 1, true), "padlock before check mark")
+    trial.scripts.OnEnter(trial)
+    Equal(GameTooltip.lines[2], "Requires progression 15", "row tooltip")
+    Equal(Row("Utgarde Keep").done.shown, false, "other dungeons")
+
+    local name = LFG_INSTANCE_INVALID_CODES[1215]
+    Equal(format(_G["INSTANCE_UNAVAILABLE_SELF_" .. name], "Arthas"), "You need progression 15 to enter this dungeon.", "own")
+    Equal(format(_G["INSTANCE_UNAVAILABLE_OTHER_" .. name], "Jaina"), "Jaina needs progression 15 to enter this dungeon.", "other")
+
+    Receive("LFGF:BEGIN", "LFGF:D:2:75:80:249:0:250:0:Trial of the Champion", "LFGF:END")
+    Equal(Row("Trial of the Champion").done.shown, false, "gone once the progression is reached")
+end
+
+local function Classic()
+    for _, w in ipairs(widgets) do
+        if w.kind == "Button" and w.text == "Random Classic" then return w end
+    end
+end
+
+-- The client hides Random Classic after level 58
+function tests.random_classic_after_58()
+    local CLASSIC = "LFGF:R:258:9:0:Random Classic Dungeon"
+    level = 58
+    Receive("LFGF:BEGIN", DUNGEONS[1], CLASSIC, "LFGF:END")
+    Equal(Classic().shown, false, "the client's own menu has it at 58")
+    level = 59
+    Receive("LFGF:BEGIN", DUNGEONS[1], CLASSIC, "LFGF:END")
+    Equal(Classic().shown, true, "at 59")
+    tank = 1
+    Classic().scripts.OnClick(Classic())
+    Equal(sent[#sent], ".lfgfilter classic tank dps", "command")
+
+    local before = #sent
+    tank, dps = nil, nil
+    Classic().scripts.OnClick(Classic())
+    Equal(#sent, before, "nothing sent without a role")
+
+    level = 80
+    Receive("LFGF:BEGIN", DUNGEONS[1], "LFGF:R:262:9:0:Heroic", "LFGF:END")
+    Equal(Classic().shown, false, "not offered by the server")
+end
+
 function tests.language_button()
     for _, w in ipairs(widgets) do
         if w.text == "English" then w.scripts.OnClick(w) break end
@@ -217,7 +267,8 @@ assert(filters[1](nil, "CHAT_MSG_SYSTEM", "hello") == nil, "other messages stay 
 
 -- They build on each other, so the order matters
 local order = { "every_text_exists_in_both_languages", "opening_asks_the_server", "server_before_1_1_0", "full_data",
-    "level_filter", "unticking_updates_list_locks_and_warning", "options_send_commands", "dungeon_finder_tooltip",
+    "level_filter", "unticking_updates_list_locks_and_warning", "options_send_commands", "dungeon_finder_tooltip", "progression_lock",
+    "random_classic_after_58",
     "language_button", "rows_stay_inside_the_list", "group_change_reloads_once" }
 for _, name in ipairs(order) do
     tests[name]()

@@ -14,6 +14,9 @@
  * The filter is shared by the whole account, or belongs to one character.
  * Dungeons completed since the daily reset can be skipped as well.
  *
+ * With mod-individual-progression installed, dungeons it refuses to teleport the
+ * player into are locked too, until the character has the progression.
+ *
  * Commands (all players):
  *   .lfgfilter                  show your excluded dungeons
  *   .lfgfilter list [text]      list dungeons (text: wotlk, tbc, classic or part of a name)
@@ -25,6 +28,7 @@
  *   .lfgfilter group            show what your group members have excluded
  */
 
+#include "AccountMgr.h"
 #include "Chat.h"
 #include "CommandScript.h"
 #include "Config.h"
@@ -33,10 +37,14 @@
 #include "GameTime.h"
 #include "Group.h"
 #include "LFGMgr.h"
+#include "Log.h"
 #include "Map.h"
+#include "ModuleMgr.h"
 #include "Player.h"
 #include "ScriptMgr.h"
+#include "StringConvert.h"
 #include "StringFormat.h"
+#include "Tokenize.h"
 #include "World.h"
 #include "WorldSession.h"
 
@@ -45,6 +53,7 @@
 #include <cstdlib>
 #include <map>
 #include <mutex>
+#include <regex>
 #include <set>
 #include <string>
 #include <unordered_map>
@@ -56,9 +65,10 @@ namespace
 {
     // Lock reasons sent to the client. The stock client shows its generic "You do
     // not meet the requirements" for codes it does not know; the LfgFilter addon
-    // gives these two their own tooltip text.
+    // gives these their own tooltip text.
     constexpr uint32 LOCK_EXCLUDED = 1100;
     constexpr uint32 LOCK_DONE_TODAY = 1101;
+    constexpr uint32 LOCK_PROGRESSION = 1200; // + the progression the dungeon requires
 
     constexpr uint32 DUNGEON_ID_MASK = 0x00FFFFFF;
 
@@ -75,6 +85,15 @@ namespace
     char const* Text(char const* english, char const* danish)
     {
         return sConfigMgr->GetOption<std::string>("LfgFilter.Language", "en") == "da" ? danish : english;
+    }
+
+    std::string Trim(std::string_view s)
+    {
+        size_t b = s.find_first_not_of(" \t");
+        if (b == std::string_view::npos)
+            return {};
+        size_t e = s.find_last_not_of(" \t");
+        return std::string(s.substr(b, e - b + 1));
     }
 
     // ------------------------------------------------------------------
@@ -339,6 +358,144 @@ namespace
     }
 
     // ------------------------------------------------------------------
+    // mod-individual-progression: it refuses the teleport into some dungeons until
+    // the character has the progression, but the Dungeon Finder does not know that
+    // and sends players there anyway. Its data is read without its headers, so this
+    // module builds with every version of it, and without it.
+    // ------------------------------------------------------------------
+
+    // Progression N is stored as the hidden quest 66000 + N being rewarded.
+    constexpr uint32 PROGRESSION_QUEST_BASE = 66000;
+    constexpr uint32 PROGRESSION_MAX = 18;
+
+    bool IsProgressionInstalled()
+    {
+        static bool const installed = []
+        {
+            for (std::string_view name : Acore::Module::GetEnableModulesList())
+                if (name.find("individual-progression") != std::string_view::npos)
+                    return true;
+            return false;
+        }();
+        return installed;
+    }
+
+    struct ProgressionRules
+    {
+        bool enabled = false;
+        uint32 limit = 0;
+        std::map<uint32, uint32> dungeons; // map id -> required progression
+        std::map<uint32, uint32> expansions; // expansion -> required progression
+        std::regex excludedAccounts;
+        std::regex botAccounts;
+    };
+
+    std::mutex sProgressionLock;
+    ProgressionRules sProgression;
+    std::unordered_map<uint32, bool> sExemptAccounts;
+
+    std::regex CompileRegex(std::string const& option, std::string const& def)
+    {
+        std::string pattern = sConfigMgr->GetOption<std::string>(option, def, false);
+        try
+        {
+            return std::regex(pattern);
+        }
+        catch (std::regex_error const&)
+        {
+            LOG_ERROR("module", "mod-lfg-filter: {} is not a valid regular expression", option);
+            return std::regex();
+        }
+    }
+
+    // After every config load, so .reload config works.
+    void LoadProgressionRules()
+    {
+        ProgressionRules rules;
+        rules.enabled = IsProgressionInstalled()
+            && sConfigMgr->GetOption<bool>("LfgFilter.Progression.Enable", true)
+            && sConfigMgr->GetOption<bool>("IndividualProgression.Enable", true, false);
+
+        if (rules.enabled)
+        {
+            rules.limit = sConfigMgr->GetOption<uint32>("IndividualProgression.ProgressionLimit", 0, false);
+            rules.excludedAccounts = CompileRegex("IndividualProgression.ExcludedAccountsRegex", "");
+            rules.botAccounts = CompileRegex("IndividualProgression.BotAccountsRegex", "^RNDBOT.*");
+
+            rules.expansions[1] = sConfigMgr->GetOption<uint32>("LfgFilter.Progression.BurningCrusade", 8);
+            rules.expansions[2] = sConfigMgr->GetOption<uint32>("LfgFilter.Progression.WrathOfTheLichKing", 13);
+
+            std::string list = sConfigMgr->GetOption<std::string>("LfgFilter.Progression.Dungeons", "585:12, 650:15, 632:16");
+            for (std::string_view token : Acore::Tokenize(list, ',', false))
+            {
+                size_t colon = token.find(':');
+                Optional<uint32> map, required;
+                if (colon != std::string_view::npos)
+                {
+                    map = Acore::StringTo<uint32>(Trim(token.substr(0, colon)));
+                    required = Acore::StringTo<uint32>(Trim(token.substr(colon + 1)));
+                }
+                if (map && required && *required >= 1 && *required <= PROGRESSION_MAX)
+                    rules.dungeons[*map] = *required;
+                else
+                    LOG_ERROR("module", "mod-lfg-filter: LfgFilter.Progression.Dungeons: \"{}\" is not <map id>:<progression 1-{}>", token, PROGRESSION_MAX);
+            }
+        }
+
+        std::lock_guard<std::mutex> guard(sProgressionLock);
+        sProgression = std::move(rules);
+        sExemptAccounts.clear();
+    }
+
+    // Excluded accounts and random bots are not held back by progression.
+    bool IsExemptAccount(uint32 accountId)
+    {
+        {
+            std::lock_guard<std::mutex> guard(sProgressionLock);
+            auto itr = sExemptAccounts.find(accountId);
+            if (itr != sExemptAccounts.end())
+                return itr->second;
+        }
+
+        // Blocking query, so without the lock
+        std::string name;
+        if (!AccountMgr::GetName(accountId, name))
+            return false;
+
+        std::lock_guard<std::mutex> guard(sProgressionLock);
+        bool exempt = std::regex_match(name, sProgression.excludedAccounts) || std::regex_match(name, sProgression.botAccounts);
+        sExemptAccounts[accountId] = exempt;
+        return exempt;
+    }
+
+    // The progression the player still needs for a dungeon, or 0 if they may enter.
+    uint32 MissingProgression(Player* player, uint32 mapId, uint32 expansion)
+    {
+        uint32 required = 0;
+        uint32 limit = 0;
+        {
+            std::lock_guard<std::mutex> guard(sProgressionLock);
+            if (!sProgression.enabled)
+                return 0;
+            if (auto itr = sProgression.dungeons.find(mapId); itr != sProgression.dungeons.end())
+                required = itr->second;
+            if (auto itr = sProgression.expansions.find(expansion); itr != sProgression.expansions.end())
+                required = std::max(required, itr->second);
+            limit = sProgression.limit;
+        }
+
+        if (!required || player->IsGameMaster())
+            return 0;
+
+        if (!limit || required <= limit)
+            for (uint32 i = required; i <= PROGRESSION_MAX; ++i)
+                if (player->GetQuestStatus(PROGRESSION_QUEST_BASE + i) == QUEST_STATUS_REWARDED)
+                    return 0;
+
+        return IsExemptAccount(player->GetSession()->GetAccountId()) ? 0 : required;
+    }
+
+    // ------------------------------------------------------------------
     // Dungeon catalogue (from LFGDungeons.dbc), grouped so that the normal and
     // heroic version of a dungeon share one row.
     // ------------------------------------------------------------------
@@ -358,15 +515,6 @@ namespace
     {
         std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return char(std::tolower(c)); });
         return s;
-    }
-
-    std::string Trim(std::string_view s)
-    {
-        size_t b = s.find_first_not_of(" \t");
-        if (b == std::string_view::npos)
-            return {};
-        size_t e = s.find_last_not_of(" \t");
-        return std::string(s.substr(b, e - b + 1));
     }
 
     std::string EntryName(LFGDungeonEntry const* entry)
@@ -462,12 +610,17 @@ namespace
         return Acore::StringFormat(" {}{}:{} {}|r", off ? "|cffff4040" : "|cff40ff40", label, id, off ? Text("off", "fra") : Text("on", "til"));
     }
 
-    void PrintGroup(ChatHandler* handler, DungeonGroup const& group, std::set<uint32> const& excluded)
+    // With a viewer, the line also says which progression that player still needs.
+    void PrintGroup(ChatHandler* handler, DungeonGroup const& group, std::set<uint32> const& excluded, Player* viewer = nullptr)
     {
-        handler->PSendSysMessage("{} |cffffd000{}|r (lvl {}-{}){}{}",
+        std::string progression;
+        if (uint32 required = viewer ? MissingProgression(viewer, group.map, group.expansion) : 0)
+            progression = Acore::StringFormat(Text(" |cffff8040requires progression {}|r", " |cffff8040kræver progression {}|r"), required);
+
+        handler->PSendSysMessage("{} |cffffd000{}|r (lvl {}-{}){}{}{}",
             ExpansionName(group.expansion), group.name, group.minLevel, group.maxLevel,
             DifficultyTag("N", group.normalId, excluded),
-            DifficultyTag("H", group.heroicId, excluded));
+            DifficultyTag("H", group.heroicId, excluded), progression);
     }
 
     // ------------------------------------------------------------------
@@ -663,7 +816,24 @@ namespace
         return status;
     }
 
-    // The random dungeons the player's level gives access to.
+    constexpr uint32 RANDOM_CLASSIC = 258; // not named in the core's LFG.h
+
+    // The client and the core's random list drop Random Classic after level 58, but
+    // the classic dungeons stay open to level 65 and the queue still accepts it.
+    bool IsClassicPastItsLevel(Player* player)
+    {
+        uint32 level = player->GetLevel();
+        lfg::LFGDungeonData const* random = sLFGMgr->GetLFGDungeon(RANDOM_CLASSIC);
+        if (!random || level <= random->maxlevel)
+            return false;
+
+        for (DungeonGroup const& group : Catalogue())
+            if (group.expansion == 0 && group.minLevel <= level && level <= group.maxLevel)
+                return true;
+        return false;
+    }
+
+    // The random dungeons the player can queue for.
     std::vector<lfg::LFGDungeonData const*> RandomDungeonsFor(Player* player)
     {
         std::vector<lfg::LFGDungeonData const*> result;
@@ -671,6 +841,8 @@ namespace
             if (lfg::LFGDungeonData const* dungeon = sLFGMgr->GetLFGDungeon(entry & DUNGEON_ID_MASK))
                 if (dungeon->type == lfg::LFG_TYPE_RANDOM)
                     result.push_back(dungeon);
+        if (IsClassicPastItsLevel(player))
+            result.push_back(sLFGMgr->GetLFGDungeon(RANDOM_CLASSIC));
         return result;
     }
 
@@ -754,7 +926,10 @@ public:
         if (dungeon->type != lfg::LFG_TYPE_DUNGEON && dungeon->type != lfg::LFG_TYPE_HEROIC)
             return;
 
-        lockData = FilterLock(GuidOf(player), dungeon->id);
+        if (uint32 required = MissingProgression(player, dungeon->map, dungeon->expansion))
+            lockData = LOCK_PROGRESSION + required;
+        else
+            lockData = FilterLock(GuidOf(player), dungeon->id);
     }
 
     void OnAfterUpdateEncounterState(Map* map, EncounterCreditType /*type*/, uint32 /*creditEntry*/, Unit* /*source*/, Difficulty /*difficulty*/,
@@ -821,7 +996,14 @@ public:
 class LfgFilterWorldScript : public WorldScript
 {
 public:
-    LfgFilterWorldScript() : WorldScript("LfgFilterWorldScript", { WORLDHOOK_ON_STARTUP }) { }
+    LfgFilterWorldScript() : WorldScript("LfgFilterWorldScript", {
+        WORLDHOOK_ON_AFTER_CONFIG_LOAD,
+        WORLDHOOK_ON_STARTUP }) { }
+
+    void OnAfterConfigLoad(bool /*reload*/) override
+    {
+        LoadProgressionRules();
+    }
 
     void OnStartup() override
     {
@@ -849,6 +1031,7 @@ public:
             { "scope",    HandleScope,    SEC_PLAYER, Console::No },
             { "skipdone", HandleSkipDone, SEC_PLAYER, Console::No },
             { "group",    HandleGroup,    SEC_PLAYER, Console::No },
+            { "classic",  HandleClassic,  SEC_PLAYER, Console::No },
             // Machine-readable variants used by the LfgFilter client addon
             { "data",     HandleData,     SEC_PLAYER, Console::No },
             { "set",      HandleSet,      SEC_PLAYER, Console::No },
@@ -876,6 +1059,7 @@ public:
     //   LFGF:D:<expansion>:<minLevel>:<maxLevel>:<normalId>:<normalOff>:<heroicId>:<heroicOff>:<name>
     //   LFGF:O:<accountWide>:<skipDone>
     //   LFGF:T:<id,id,...>                        completed since the daily reset
+    //   LFGF:L:<progression>:<id,id,...>          locked until the character has this progression
     //   LFGF:P:<player>:<id,id,...>               skipped by this group member
     //   LFGF:R:<id>:<open>:<filtered>:<name>      dungeons left in a random queue
     //   LFGF:Q:<queued>                           1 = rejoin to use the new filter
@@ -906,6 +1090,16 @@ public:
 
         handler->PSendSysMessage("LFGF:O:{}:{}", IsAccountWide(guid) ? 1 : 0, IsSkippingDone(guid) ? 1 : 0);
         SendIdLines(handler, "LFGF:T:", GetDoneToday(guid));
+
+        std::map<uint32, std::set<uint32>> progression;
+        for (DungeonGroup const& group : Catalogue())
+            if (uint32 required = MissingProgression(player, group.map, group.expansion))
+                for (uint32 id : { group.normalId, group.heroicId })
+                    if (id)
+                        progression[required].insert(id);
+        for (auto const& [required, ids] : progression)
+            SendIdLines(handler, "LFGF:L:" + std::to_string(required) + ":", ids);
+
         for (Player* member : QueueMembers(player))
             if (member != player)
                 SendIdLines(handler, "LFGF:P:" + member->GetName() + ":", GetSkipped(GuidOf(member)));
@@ -1016,7 +1210,7 @@ public:
             else if (!needle.empty() && ToLower(group.name).find(needle) == std::string::npos)
                 continue;
 
-            PrintGroup(handler, group, excluded);
+            PrintGroup(handler, group, excluded, handler->GetPlayer());
             ++count;
         }
 
@@ -1057,7 +1251,7 @@ public:
             handler->SendSysMessage(changed ? Text("Excluded:", "Fravalgt:") : Text("Already excluded:", "Allerede fravalgt:"));
         else
             handler->SendSysMessage(changed ? Text("Allowed again:", "Tilladt igen:") : Text("Was not excluded:", "Var ikke fravalgt:"));
-        PrintGroup(handler, *sel.groups.front(), GetExcluded(guid));
+        PrintGroup(handler, *sel.groups.front(), GetExcluded(guid), player);
         AfterChange(player);
         return true;
     }
@@ -1106,6 +1300,53 @@ public:
             ? Text("Dungeons you complete are now skipped until the daily reset.", "Dungeons, du klarer, springes nu over indtil daglig reset.")
             : Text("Completed dungeons are no longer skipped.", "Klarede dungeons springes ikke længere over."));
         AfterChange(player);
+        return true;
+    }
+
+    // Queues for Random Classic, also after level 58 where the client hides it.
+    static bool HandleClassic(ChatHandler* handler, Optional<Tail> roleNames)
+    {
+        if (!CheckEnabled(handler))
+            return true;
+
+        Player* player = handler->GetPlayer();
+        Group* group = player->GetGroup();
+
+        // The same conditions as when the client asks to join
+        if (!sLFGMgr->isOptionEnabled(lfg::LFG_OPTION_ENABLE_DUNGEON_FINDER))
+        {
+            handler->SendSysMessage(Text("The Dungeon Finder is disabled on this server.", "Dungeon Finder er slået fra på denne server."));
+            return true;
+        }
+        if (group && group->GetLeaderGUID() != player->GetGUID())
+        {
+            handler->SendSysMessage(Text("Only the group leader can join the queue.", "Kun gruppens leder kan melde jer i køen."));
+            return true;
+        }
+
+        uint8 roles = 0;
+        std::string names = roleNames ? ToLower(std::string(*roleNames)) : "";
+        for (std::string_view name : Acore::Tokenize(names, ' ', false))
+        {
+            if (name == "tank")
+                roles |= lfg::PLAYER_ROLE_TANK;
+            else if (name == "healer" || name == "heal")
+                roles |= lfg::PLAYER_ROLE_HEALER;
+            else if (name == "dps" || name == "damage")
+                roles |= lfg::PLAYER_ROLE_DAMAGE;
+        }
+        if (!roles)
+        {
+            handler->SendSysMessage(Text("Choose your role: .lfgfilter classic <tank|healer|dps>", "Vælg din rolle: .lfgfilter classic <tank|healer|dps>"));
+            return true;
+        }
+        if (group)
+            roles |= lfg::PLAYER_ROLE_LEADER;
+
+        RefreshLocks(QueueMembers(player));
+        lfg::LfgDungeonSet dungeons = { RANDOM_CLASSIC };
+        sLFGMgr->JoinLfg(player, roles, dungeons, "");
+        player->UpdateLFGChannel();
         return true;
     }
 

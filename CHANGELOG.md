@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.2.0
+
+- Added Random Classic after level 58, where the game stops offering it: a button in the addon and `.lfgfilter classic <tank|healer|dps>`.
+- With mod-individual-progression installed, dungeons the character does not have the progression for are locked in the Dungeon Finder: Burning Crusade before 8, Wrath before 13, and Magisters' Terrace, Trial of the Champion and The Forge of Souls later. See the new `LfgFilter.Progression` options.
+
 ## v1.1.0
 
 First public release.

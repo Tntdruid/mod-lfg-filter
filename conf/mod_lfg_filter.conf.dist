@@ -34,3 +34,42 @@ LfgFilter.AccountWideDefault = 1
 #
 
 LfgFilter.Language = "en"
+
+#
+#    LfgFilter.Progression.Enable
+#        Description: Only used when mod-individual-progression is installed. That
+#                     module refuses the teleport into some dungeons until the
+#                     character has the progression, but the Dungeon Finder sends
+#                     players there anyway. With this on, those dungeons are locked
+#                     in the Dungeon Finder until then. Game masters, accounts in
+#                     IndividualProgression.ExcludedAccountsRegex and random bots
+#                     are not affected, just as in that module.
+#        Default:     1 - Enabled
+#                     0 - Disabled
+#
+
+LfgFilter.Progression.Enable = 1
+
+#
+#    LfgFilter.Progression.BurningCrusade
+#    LfgFilter.Progression.WrathOfTheLichKing
+#        Description: The progression needed for all dungeons of the expansion. The
+#                     module keeps players out of Outland and Northrend until then,
+#                     but the Dungeon Finder teleports straight into the dungeons.
+#        Default:     8 and 13
+#                     0 - No limit
+#
+
+LfgFilter.Progression.BurningCrusade = 8
+LfgFilter.Progression.WrathOfTheLichKing = 13
+
+#
+#    LfgFilter.Progression.Dungeons
+#        Description: Dungeons that need more than their expansion does, as <map id>:<progression>
+#                     with commas between. It must match what
+#                     mod-individual-progression does.
+#        Default:     "585:12, 650:15, 632:16"
+#                     Magisters' Terrace, Trial of the Champion, The Forge of Souls
+#
+
+LfgFilter.Progression.Dungeons = "585:12, 650:15, 632:16"
