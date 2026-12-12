@@ -1,0 +1,70 @@
+name: build
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  addon:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y lua5.1
+      # The 3.3.5a client runs Lua 5.1
+      - run: lua5.1 tests/addon_test.lua
+
+  sql:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply the SQL twice, as it must be safe to run again
+        run: |
+          sudo systemctl start mysql
+          mysql -uroot -proot -e "CREATE DATABASE acore_characters"
+          for run in 1 2; do
+            for file in data/sql/db-characters/*.sql; do
+              mysql -uroot -proot acore_characters < "$file"
+            done
+          done
+
+  # Compiles only this module's files, against the current cores
+  module:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: azerothcore
+            repository: azerothcore/azerothcore-wotlk
+            ref: master
+          - name: playerbots
+            repository: mod-playerbots/azerothcore-wotlk
+            ref: Playerbot
+    name: module (${{ matrix.name }})
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ matrix.repository }}
+          ref: ${{ matrix.ref }}
+      - uses: actions/checkout@v4
+        with:
+          path: modules/mod-lfg-filter
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build libboost-all-dev libmysqlclient-dev libssl-dev libreadline-dev libbz2-dev libncurses-dev
+      - name: Configure
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+            -DSCRIPTS=none -DMODULES=static -DWITH_WARNINGS=1 -DUSE_COREPCH=0 -DUSE_SCRIPTPCH=0 -DTOOLS_BUILD=none
+      - name: Compile the module
+        run: |
+          cd build
+          objects=$(ninja -t targets all | grep -o '^[^:]*mod-lfg-filter/src/[^:]*\.o' | sort -u)
+          test -n "$objects"
+          ninja $objects

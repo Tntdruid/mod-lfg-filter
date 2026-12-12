@@ -1,0 +1,36 @@
+[worldserver]
+
+########################################
+# mod-lfg-filter
+########################################
+#
+#    LfgFilter.Enable
+#        Description: Let players exclude dungeons from the Dungeon Finder
+#                     (.lfgfilter command). Excluded dungeons are also skipped
+#                     in Random Dungeon queues; the random reward is kept.
+#        Default:     1 - Enabled
+#                     0 - Disabled
+#
+
+LfgFilter.Enable = 1
+
+#
+#    LfgFilter.AccountWideDefault
+#        Description: Which filter a character uses until the player chooses with
+#                     .lfgfilter scope. Characters that already had their own
+#                     filter before 1.1.0 keep it.
+#        Default:     1 - The filter shared by the whole account
+#                     0 - The character's own filter
+#
+
+LfgFilter.AccountWideDefault = 1
+
+#
+#    LfgFilter.Language
+#        Description: Language of the messages the server sends. The addon has
+#                     its own language button.
+#        Default:     "en" - English
+#                     "da" - Danish
+#
+
+LfgFilter.Language = "en"
